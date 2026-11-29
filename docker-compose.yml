@@ -1,0 +1,53 @@
+# Standalone local stack: http://127.0.0.1:18100
+#   docker compose up -d --build
+# The refresh job collects the official injury reports into the shared volume
+# (the first full run takes about an hour at one request per second), then
+# refreshes daily in season and weekly in the offseason. The app mounts the
+# volume read-only and keeps serving the last good version if a refresh fails.
+name: nba-injuries
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        VITE_HOME_URL: ${NBA_HOME_URL:-https://ravicorrie.com/projects/nba-injuries}
+    image: nba-injury-survival:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18100:8000"
+    volumes:
+      - nba-data:/data:ro
+    environment:
+      NBA_HOME_URL: ${NBA_HOME_URL:-https://ravicorrie.com/projects/nba-injuries}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+  refresh:
+    image: nba-injury-survival:latest
+    depends_on: [app]
+    restart: unless-stopped
+    command: ["python", "-m", "nba_injury.refresh", "--loop"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json; json.load(open('/data/state.json'))"]
+      interval: 60s
+      start_period: 120s
+    volumes:
+      - nba-data:/data
+    environment:
+      # Override to test failure handling, e.g. NBA_REPORT_BASE=https://invalid.example/
+      NBA_REPORT_BASE: ${NBA_REPORT_BASE:-https://ak-static.cms.nba.com/referee/injury/}
+      NBA_REFRESH_HOUR_UTC: ${NBA_REFRESH_HOUR_UTC:-10}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+volumes:
+  nba-data:
