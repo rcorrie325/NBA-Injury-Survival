@@ -42,6 +42,19 @@ def test_median_and_summary():
     assert out["rmst"] == pytest.approx(1 + 5 / 6 + 2 / 3 + 8 / 9, abs=1e-3)
 
 
+def test_rmst_standard_error_by_hand():
+    # event times 1 (n=6,d=1), 2 (n=5,d=1), 3 (n=3,d=1), 5 (n=1,d=1: skipped, n=d)
+    # A_1 = 5/6+2/3+8/9, A_2 = 2/3+8/9, A_3 = 8/9 (areas from t_j to the horizon 6)
+    df = frame([1, 2, 2, 3, 4, 5], [1, 1, 0, 1, 0, 1])
+    a1, a2, a3 = 5 / 6 + 2 / 3 + 8 / 9, 2 / 3 + 8 / 9, 8 / 9
+    var = a1 ** 2 / (6 * 5) + a2 ** 2 / (5 * 4) + a3 ** 2 / (3 * 2)
+    rmst, se = analysis.rmst_with_se(analysis.fit_km(df), 6)
+    assert rmst == pytest.approx(1 + 5 / 6 + 2 / 3 + 8 / 9)
+    assert se == pytest.approx(math.sqrt(var))          # 0.6655
+    from lifelines.utils import restricted_mean_survival_time
+    assert rmst == pytest.approx(restricted_mean_survival_time(analysis.fit_km(df), t=6), abs=1e-6)
+
+
 def test_rmst_keeps_area_after_last_observed_time():
     # S = 1 on [0,1), 2/3 from t=1 on; the last observation is at t=3 (censored)
     df = frame([1, 2, 3], [1, 0, 0])

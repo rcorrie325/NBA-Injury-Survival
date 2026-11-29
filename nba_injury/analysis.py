@@ -11,8 +11,8 @@ injury type.
 * Median days out, with a 95% CI from the band crossings. It is "not reached"
   when the curve never falls to 0.5.
 * RMST: the restricted mean survival time up to a horizon (default 180 days),
-  the area under the KM step function from 0 to the horizon, computed by
-  lifelines (``restricted_mean_survival_time``, with variance). When the last
+  the area under the KM step function from 0 to the horizon, in closed form
+  (``rmst_with_se``) with a Greenwood-type standard error. When the last
   observed time is before the horizon, the curve's last value is carried to
   the horizon. Area is never dropped.
 * Log-rank: ``logrank_test`` for each pair and ``multivariate_logrank_test``
@@ -37,7 +37,7 @@ import numpy as np
 import pandas as pd
 from lifelines import CoxPHFitter, KaplanMeierFitter
 from lifelines.statistics import logrank_test, multivariate_logrank_test, proportional_hazard_test
-from lifelines.utils import median_survival_times, restricted_mean_survival_time
+from lifelines.utils import median_survival_times
 
 from . import seasons
 from .classify import BODY_PART_ORDER, SEVERITY_ORDER, UNSPECIFIED
@@ -122,6 +122,37 @@ def curve_points(kmf: KaplanMeierFitter, max_days: int = CURVE_MAX_DAYS) -> list
     return pts
 
 
+def rmst_with_se(kmf: KaplanMeierFitter, horizon: float) -> tuple[float, float | None]:
+    """Restricted mean survival time to ``horizon`` and its standard error, in closed form.
+
+    RMST = sum of S(t_{j-1}) * (t_j - t_{j-1}) over the KM steps up to the horizon, with the
+    last value carried to the horizon (no area is dropped). The variance is the usual
+    Greenwood-type estimator Var = sum_j A_j^2 d_j / (n_j (n_j - d_j)) over event times
+    t_j <= horizon, where A_j is the area under the curve from t_j to the horizon. Terms
+    with n_j = d_j (curve reaches 0) are skipped. lifelines' ``return_variance`` gives the
+    variance of min(T, horizon) instead, and integrates numerically (slowly), so it is not used.
+    """
+    sf = kmf.survival_function_.iloc[:, 0]
+    times = [float(t) for t in sf.index if t <= horizon]
+    values = [float(sf[t]) for t in sf.index if t <= horizon]
+    knots = times + [float(horizon)]
+    # area from each knot to the horizon
+    seg = [values[i] * (knots[i + 1] - knots[i]) for i in range(len(times))]
+    tail = [0.0] * (len(times) + 1)
+    for i in range(len(times) - 1, -1, -1):
+        tail[i] = tail[i + 1] + seg[i]
+    rmst = tail[0] if times and times[0] == 0 else tail[0] + (times[0] if times else horizon)
+    et = kmf.event_table
+    var = 0.0
+    for i, t in enumerate(times):
+        if t not in et.index:
+            continue
+        d, n = float(et.loc[t, "observed"]), float(et.loc[t, "at_risk"])
+        if d > 0 and n > d:
+            var += tail[i] ** 2 * d / (n * (n - d))
+    return float(rmst), (math.sqrt(var) if var > 0 else None)
+
+
 def summarize(df: pd.DataFrame, label: str, horizon: int = HORIZON) -> dict:
     n = len(df)
     out = {"label": label, "n": n, "events": int(df["event"].sum()) if n else 0,
@@ -143,9 +174,9 @@ def summarize(df: pd.DataFrame, label: str, horizon: int = HORIZON) -> dict:
         out["median_lo"], out["median_hi"] = _num(mci.iloc[0, 0]), _num(mci.iloc[0, 1])
     except Exception:  # very small groups
         out["median_lo"] = out["median_hi"] = None
-    rmst, var = restricted_mean_survival_time(kmf, t=horizon, return_variance=True)
-    out["rmst"] = round(float(rmst), 3)
-    out["rmst_se"] = round(math.sqrt(var), 3) if var is not None and var >= 0 else None
+    rmst, se = rmst_with_se(kmf, horizon)
+    out["rmst"] = round(rmst, 3)
+    out["rmst_se"] = round(se, 3) if se is not None else None
     out["horizon"] = horizon
     out["still_out"] = {str(d): round(float(kmf.predict(d)), 4) for d in CHECK_DAYS}
     out["max_days"] = int(df["days"].max())
