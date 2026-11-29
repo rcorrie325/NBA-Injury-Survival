@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+/data/
+/.data/
+web/node_modules/
+web/dist/
+# Official NBA injury report PDFs are not redistributed; keep local copies here.
+tests/fixtures/local/
+*.egg-info/
+build/
