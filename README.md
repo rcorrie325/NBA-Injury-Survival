@@ -58,7 +58,7 @@ The differences come from definitions, not errors:
 * **Statistics** ([`nba_injury/analysis.py`](nba_injury/analysis.py), with `lifelines` 0.30):
   * Kaplan-Meier estimates with 95% pointwise confidence intervals (Greenwood, log(-log)).
   * The median days out comes with a CI from the band crossings, and is "not reached" when the curve stays above 50%.
-  * RMST to 180 days, with standard error.
+  * RMST to 180 days, computed in closed form from the step function, with the Greenwood-type standard error Σ A_j² d_j / (n_j(n_j − d_j)). lifelines' `return_variance` is not used: it gives the spread of min(T, 180), not the standard error of the estimate, and it is slow.
   * Pairwise `logrank_test` with Holm-adjusted p-values (Benjamini-Hochberg also reported), plus `multivariate_logrank_test` across all selected groups. Overlapping groups (such as "Knee" and "Sprain") are not tested against each other.
   * A Cox PH model with a Schoenfeld-residual proportional-hazards test.
 
@@ -136,16 +136,24 @@ Interactive docs are at `/api/docs`.
 ## Tests
 
 ```bash
-pytest                                # 103 tests
+pytest                                # 104 tests, about 5 s
 cd web && npm run build               # type-check and build the front end
 ```
 
-* `test_statistics.py`: KM survival and at-risk counts, median, and RMST beyond the last observation, all hand-computed. Also the log-rank statistic against a hand calculation (and against the original's crude formula), Holm and BH, overlapping-group refusal, and the plain-language sentences.
+* `test_statistics.py`: KM survival and at-risk counts, median, RMST beyond the last observation, and the RMST standard error, all hand-computed. Also the log-rank statistic against a hand calculation (and against the original's crude formula), Holm and BH, overlapping-group refusal, and the plain-language sentences.
 * `test_stints.py`: returns, unknown-status games, exact season-end censoring, cutoff censoring, carried-in absences, trades, the 2020 hiatus, next-day previews, and the non-injury bucket.
 * `test_classify.py`: 60 real reason strings.
 * `test_parse.py`: both report layouts on synthetic word geometry, and the real PDFs if local copies exist in `tests/fixtures/local/` (gitignored, since the reports aren't redistributed).
 * `test_api.py`: endpoints, validation, the 503 state, version reload, and a check that no per-player data appears in any response.
 * `test_refresh.py`: a failed refresh keeps the last good version, an unreachable upstream fails the pass, shrink validation, the schedule, and atomic swap and prune.
+* `e2e/smoke.mjs` (Playwright, against a running stack): the default view, hover and keyboard reading, URL state, season filter, the plain-language verdict, dark mode, a 400 px phone with reduced motion and touch, no console errors, and no horizontal scroll.
+
+```bash
+docker run --rm --network host -v "$PWD/e2e:/e2e:ro" -v "$PWD/shots:/shots" mcr.microsoft.com/playwright:v1.49.1-noble \
+  sh -c "cd /tmp && npm i -s playwright@1.49.1 && node /e2e/smoke.mjs"
+```
+
+A failed refresh was also simulated on the live stack, once with an unreachable report host (`NBA_REPORT_BASE=https://invalid.example/`) and once with an impossible validation floor (`NBA_MIN_STINTS=999999`). Both times `current` stayed on the same version. The app kept serving it, and `/api/meta` reported `last_attempt_ok: false`, which the page shows in the footer.
 
 ## License
 
