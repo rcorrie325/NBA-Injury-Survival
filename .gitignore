@@ -10,3 +10,4 @@ web/dist/
 tests/fixtures/local/
 *.egg-info/
 build/
+shots/
