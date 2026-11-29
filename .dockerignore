@@ -1,0 +1,8 @@
+.git
+data
+.data
+web/node_modules
+web/dist
+tests/fixtures/local
+**/__pycache__
+.pytest_cache
