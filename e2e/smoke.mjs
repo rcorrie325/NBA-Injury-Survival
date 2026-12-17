@@ -49,8 +49,8 @@ async function open(opts, path = "/") {
   await page.getByRole("button", { name: /^Knee/ }).click();
   await page.waitForFunction(() => document.querySelectorAll("path.curve").length === 5);
   check(page.url().includes("g=body%3AKnee"), "selection is kept in the URL");
-  const verdicts = await page.locator(".verdict").allInnerTexts();
-  check(verdicts.some((v) => v.includes("not tested")), "body part vs diagnosis overlap is not tested");
+  // The comparison is a separate request that can land after the new curve is drawn.
+  check(await shown(page.locator(".verdict", { hasText: "not tested" }).first()), "body part vs diagnosis overlap is not tested");
   await page.getByRole("button", { name: "180 days" }).click();
   const nBefore = await page.locator("table.stats tbody tr").first().locator("td").first().innerText();
   await page.getByRole("button", { name: "2024-25" }).click();
